@@ -1,5 +1,9 @@
 # Thesis Template Unipr
 
+<p align="center">
+  <img src="feature-image.png" alt="University of Parma English LaTeX thesis template preview" width="900">
+</p>
+
 An English-language LaTeX thesis template for the University of Parma (UniPR), adapted from the [original Overleaf template](https://www.overleaf.com/latex/templates/template-tesi-unipr/crsyjshswbrf).
 
 ## Getting started
