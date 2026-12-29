@@ -1,0 +1,207 @@
+% !TeX spellcheck = en_US
+
+\chapter{MPI}\label{sec:second_mpi}
+\emph{MPI}, or Message Passing Interface, is a standard specification for message-passing libraries \cite{mpi_standard}.\\
+This \textit{de facto} standard grew out of the work of the \textit{MPI Forum}, where companies involved in parallel computing, computer scientists, and library and application developers collaborated to define it.\\
+MPI is a specification, not a library: it defines rules and requirements for message-passing libraries. Since MPI is not a programming language, its operations are expressed as functions, subroutines, or methods, depending on the language bindings included in the standard.\\
+The goal of MPI is to provide a \emph{portable}, \emph{flexible}, \emph{practical}, and \emph{efficient} message-passing standard.\\
+MPI primarily targets the message-passing model of parallel programming, in which data is moved from one process's address space to another through cooperative operations performed by the processes.\\
+Standardization is especially valuable in distributed-memory environments, where higher-level abstractions are built on lower-level message-passing routines.\\
+An MPI-style message-passing standard also provides a well-defined set of basic functions that vendors can implement efficiently, or support in hardware, thereby improving scalability.\\
+MPI aims to provide a widely used standard for writing message-passing programs.
+
+\subsection{Structure of an MPI Program}
+An MPI program follows the procedures defined by the standard to perform message-passing operations on parallel computing architectures.\\
+The examples below use MPI programs in \textit{C/C++} and the \emph{OpenMPI} library \cite{open_mpi} to implement the functions. The same concepts apply to the corresponding \textit{Fortran} functions and to other library implementations.\\
+Every MPI program must include the preprocessor directive \lstinline{#include "mpi.h"}.\\
+The \textit{mpi.h} header contains the definitions, macros, and function prototypes needed to compile an MPI program.\\
+Before calling any other MPI function, a program must call \textit{MPI\_Init()}, exactly once. \textit{MPI\_Init()} takes pointers to the \textit{main} parameters and prepares the environment for the MPI routines used by the program.\\
+After the program has finished using MPI, it must call \textit{MPI\_Finalize()}, which allows MPI to clean up any unfinished work from previously invoked MPI functions.\\
+The listing in \ref{lst:genic_mpi} shows the general structure of an MPI program \cite{mpi_general}.\\
+\begin{lstlisting}[label={lst:genic_mpi},
+caption={Generic MPI program}]
+
+(*@~ ~ ~ ~\raisebox{-1pt}[0pt][0pt]{$\vdots$}@*)
+
+#include (*@\textquotedblleft@*)mpi.h"
+
+(*@~ ~ ~ ~\raisebox{-1pt}[0pt][0pt]{$\vdots$}@*)
+
+main(int argc, char** argv){
+
+(*@~ ~ ~ ~ ~ ~ ~ ~ ~ ~{\raisebox{-1pt}[0pt][0pt]{$\vdots$}}@*)
+
+    // No MPI functions may be called before this point
+    MPI_Init(&argc, &argv);
+
+(*@~ ~ ~ ~ ~ ~ ~ ~ ~ ~{\raisebox{-1pt}[0pt][0pt]{$\vdots$}}@*)
+
+    MPI_Finalize();
+    // No MPI functions may be called after this point
+
+(*@~ ~ ~ ~ ~ ~ ~ ~ ~ ~{\raisebox{-1pt}[0pt][0pt]{$\vdots$}}@*)
+}
+
+\end{lstlisting}
+\subsection{Main Components}\label{subsec:comm_mpi}
+MPI communication is based on exchanging messages between processes.\\
+MPI therefore defines the structures and information required for message exchange.\\
+In particular, the standard describes:
+\begin{itemize}
+	\item How to represent data sent in a message;
+	\item How to identify the processes involved in a message exchange;
+	\item The different communication modes that can be implemented.
+\end{itemize}  
+\subsubsection{Data Definition in MPI}\label{subsec:def_dati_mpi}
+To send data in a message between processes, several properties of the data must be specified:
+\begin{itemize}
+	\item \textbf{The buffer}, the memory address containing the data to send;
+	\item \textbf{The number of elements} to send in the message;
+	\item \textbf{The data type} of the elements.
+\end{itemize}
+The data type can be one of the common \textit{C} types (Figure \ref{fig:mpi_data_types}) or a user-defined type. MPI provides primitives for constructing data types from existing ones.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{Images/mpi_data_type.png}
+	\caption{Data types in C and MPI}
+	\label{fig:mpi_data_types}
+\end{figure}
+\subsubsection{Identifying the Processes in a Communication}\label{subsec:comm_rank_tag}
+When sending a message, the destination must be specified and uniquely identified to ensure correct communication.\\
+An MPI message must therefore specify:
+\begin{itemize}
+	\item \textbf{The communicator}, which represents a context containing a group of processes (the default communicator, \textit{MPI\_COMM\_WORLD}, contains all available processes).
+	\begin{figure}[H]
+		\centering
+		\includegraphics[width=0.5\textwidth]{Images/comm_group.jpg}
+		\caption{The \textit{MPI\_COMM\_WORLD} communicator and two subgroups}
+		\label{fig:mpi_communicator}
+	\end{figure}
+	\item \textbf{The rank}, the unique identifier of the destination process;
+	\item \textbf{The tag}, a user-defined integer that further distinguishes the message.
+\end{itemize}
+
+\subsubsection{Point-to-Point Communication Modes}
+MPI provides several modes for communication between processes.
+\paragraph{Standard Communication}~\newline~\newline
+The standard mode is \emph{blocking and asynchronous}. It uses \textit{MPI\_Send} to send and \textit{MPI\_Recv} to receive.\\
+\begin{lstlisting}[label={lst:mpi_send_recv},
+caption={MPI communication primitive signatures}]
+MPI_Send(void *buf, int count, MPI_Datatype datatype, int dest, int tag, MPI_Comm comm)
+         
+MPI_Recv(void *buf, int count, MPI_Datatype datatype, int source, int tag, MPI_Comm comm, MPI_Status *status)
+\end{lstlisting}
+
+In both functions, \textit{buf}, \textit{count}, and \textit{datatype} describe the message contents, as explained in Section \ref{subsec:def_dati_mpi}.\\
+The \textit{dest} parameter in the send function and the \textit{source} parameter in the receive function specify the rank of the receiving and sending process, respectively. In addition to the process ranks, both functions take the message \textit{tag} and the \textit{communicator} (\textit{comm}) in which communication takes place, as described in Section \ref{subsec:comm_rank_tag}.\\
+The \textit{status} parameter of \textit{MPI\_Recv} can provide additional information about the message.\\
+\textit{MPI\_Send} is blocking and returns when the data has been copied to the receiver's system buffer. For example, if that buffer is full, the function waits for space to become available. Its return does not guarantee that the receiver has received the message.\\
+\textit{MPI\_Recv} is also blocking and returns only after the data has been copied from the system buffer to the specified memory address.\\
+Figure \ref{fig:mpi_block_com} illustrates a blocking communication.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.7\textwidth]{Images/blocking_comm.png}
+	\caption{Blocking communication diagram}
+	\label{fig:mpi_block_com}
+\end{figure}
+\paragraph{Other Point-to-Point Communication Modes}~\newline~\newline
+In addition to the standard mode, MPI defines other \textit{blocking and non-blocking} message-sending modes.\\
+The following send modes are \emph{blocking} and take the same parameters as the \textit{MPI\_Send} primitive:
+\begin{itemize}
+	\item MPI\_Ssend ($\cdots$): returns only after the receiver has started receiving;
+	\item MPI\_Bsend ($\cdots$): returns after the data has been copied into a specified buffer;
+	\item MPI\_Rsend ($\cdots$): use only when you know the receiver is ready.
+\end{itemize}
+MPI also provides \emph{non-blocking} communication modes, illustrated in Figure \ref{fig:mpi_non_block_comm} and represented by the functions in Listing \ref{lst:mpi_send_recv_non_blocc}.\\
+\begin{lstlisting}[ 
+label={lst:mpi_send_recv_non_blocc},
+caption={MPI non-blocking communication signatures}]
+MPI_Isend(void* buf, int count, MPI_Datatype datatype, int dest, int tag, MPI_Comm comm, MPI_Request &request)
+
+MPI_Irecv(void* buf, int count, MPI_Datatype datatype, int source, int tag, MPI_Comm comm, MPI_Request &request)
+\end{lstlisting}
+These functions return immediately, but the memory at \textit{buf} must not be read or written until the operation is known to have completed.\\
+The \textit{request} parameter is a handle that can be used to check and interact with the request status through functions such as \textit{MPI\_Test} and \textit{MPI\_Wait}.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.7\textwidth]{Images/non_blocking_comm.png}
+	\caption{Non-blocking communication diagram}
+	\label{fig:mpi_non_block_comm}
+\end{figure}
+\subsubsection{Collective Communications}\label{subsubsec:coll_comm}
+MPI also provides collective communication. A collective operation involves all processes in the same \textit{communicator} and is distinct from point-to-point communication.\\
+MPI provides several functions for different types of collective communication (Figure \ref{fig:mpi_collect_comm}):
+\begin{itemize}
+\item \textbf{MPI\_Bcast} broadcasts the same message from one process to all the others;
+\item \textbf{MPI\_Reduce} combines values from multiple processes into a result;
+\item \textbf{MPI\_Scatter} distributes portions of data from one process to all processes;
+\item \textbf{MPI\_Gather} collects data from all processes at one process.
+\end{itemize}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{Images/collective_communication.jpg}
+\caption{Examples of collective communication}
+\label{fig:mpi_collect_comm}
+\end{figure}
+
+\subsection{Hardware Models for MPI Environments}\label{subsubsec:mpi_hw_model}
+As described above, MPI is an interface for message-passing libraries.\\
+Message exchange is therefore tied to a parallel computing environment and the hardware architecture that enables the same program to run across multiple processors or nodes.\\
+According to Flynn's taxonomy (1986), parallel-computing configurations depend on the hardware and software organization of two main system components: the \emph{instruction stream (processes)} and the \emph{data stream}. The resulting configurations are:
+\begin{itemize}
+	\item \textbf{SISD} (\textit{Single Instruction Single Data}): serial systems with no parallelism (Figure \ref{fig:sisd});
+	\item \textbf{SIMD} (\textit{Single Instruction Multiple Data}): systems with multiple processing units executing the same instruction simultaneously on different data sets (Figure \ref{fig:simd});
+	\item \textbf{MISD} (\textit{Multiple Instruction Single Data}): systems in which multiple instruction streams operate simultaneously on one data stream (Figure \ref{fig:misd}). This architecture has rarely been adopted;
+	\item \textbf{MIMD} (\textit{Multiple Instruction Multiple Data}): systems in which multiple instructions execute simultaneously on different data (Figure \ref{fig:mimd}). Computer clusters fall into this category, as does the environment considered in this thesis.
+\end{itemize}
+
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{.5\textwidth}
+		\centering
+		\includegraphics[width=0.45\linewidth]{Images/SISD.png}
+		\caption{SISD architecture\newline}
+		\label{fig:sisd}
+	\end{subfigure}%
+	\begin{subfigure}{.5\textwidth}
+		\centering
+		\includegraphics[width=0.45\linewidth]{Images/MISD.png}
+		\caption{MISD architecture\newline}
+		\label{fig:misd}
+	\end{subfigure}
+	\label{fig:test}
+	\begin{subfigure}{.5\textwidth}
+		\centering
+		\includegraphics[width=0.45\linewidth]{Images/SIMD.png}
+		\caption{SIMD architecture\newline}
+		\label{fig:simd}
+	\end{subfigure}%
+	\begin{subfigure}{.5\textwidth}
+		\centering
+		\includegraphics[width=0.45\linewidth]{Images/MIMD.png}
+		\caption{MIMD architecture\newline}
+		\label{fig:mimd}
+	\end{subfigure}
+	\caption{Architectures in Flynn's taxonomy}
+\end{figure}
+
+MIMD systems can be further divided into \emph{shared-memory} architectures (Figure \ref{fig:mem_dist}) and \emph{distributed-memory} architectures (Figure \ref{fig:mem_cond}).\\
+In the first configuration, memory is physically shared (UMA) or logically shared by assigning global addresses to local memories (NUMA), allowing nodes to access the same address space without explicit message exchange.\\
+In a distributed-memory architecture, each node has its own local memory, which is not part of the address space of other processors. Communication protocols such as MPI are needed to access resources on other nodes.
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{0.5\textwidth}
+		\centering
+		\includegraphics[width=0.9\linewidth]{Images/mem_cond.png}
+		\caption{Shared memory}
+		\label{fig:mem_cond}
+	\end{subfigure}%
+	\begin{subfigure}{0.5\textwidth}
+		\centering
+		\includegraphics[width=1.0\linewidth]{Images/mem_dist.png}
+		\caption{Distributed memory}
+		\label{fig:mem_dist}
+	\end{subfigure}
+	\label{fig:mem_cond_dist}
+	\caption{Two MIMD architectures}
+\end{figure}

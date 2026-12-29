@@ -1,0 +1,222 @@
+% !TeX spellcheck = en_US
+
+\section{Graphs and Graph Partitioning}
+Chapter \ref{sec:first_swe} discussed how the terrain used in the simulation is mapped to project-specific data structures (cells and blocks).\\
+The blocks, which are themselves composed of cells, form the logical domain on which the partitioning operations described in Chapter \ref{sec:fourth_sudd_dom} are performed.\\
+Before describing those operations, we introduce graphs and some related concepts. A graph is the basic structure used to represent the domain and partition it.
+
+\subsection{Introduction to Graphs}
+A \emph{graph} is a mathematical structure widely used in computer science.\\
+Conceptually, a graph consists of \emph{vertices} and \emph{edges}, which connect pairs of vertices \cite{cormen}.
+\begin{defn}
+A graph \emph{G} is a pair \emph{(V,E)}, where \emph{V(G)} is the set of \emph{vertices} (or nodes) and \emph{E(G)} is the set of \emph{edges}, which may be empty.
+\end{defn}
+A simple graph \emph{G} consists of a finite, non-empty set \textit{V(G)} of vertices and a finite set \textit{E(G)} of distinct, unordered pairs of elements of \textit{V(G)}.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.5\textwidth]{Images/simple_graph}
+	\caption{A simple graph}
+	\label{fig:simple_graph}
+\end{figure}
+
+\subsubsection{Types of Graphs}\label{subsubsec:graph_type}
+Graphs can have different properties, so it is important to distinguish between their types \cite{graph_theory}. The first distinction is between \emph{directed} and \emph{undirected} graphs:
+
+\paragraph{Undirected Graphs}~\\
+In an undirected graph, adjacency is symmetric: the edge connecting node \textit{u} to node \textit{v} is the same edge that connects \textit{v} to \textit{u}. Therefore, the order of the vertices in an edge pair does not matter (Figure \ref{fig:udir_graph}).
+
+\paragraph{Directed Graphs}~\\
+In a directed graph, the elements of \textit{E(G)} are \emph{ordered} pairs, so each edge has a direction (Figure \ref{fig:dir_graph}). For example, the edge from vertex \textit{u} to vertex \textit{v}, written as $(u,v)$, differs from the edge in the opposite direction, $(v,u)$.\\~\\
+
+\begin{defn}
+	A \emph{cycle} is a path along directed edges that starts and ends at the same vertex.
+\end{defn}
+
+Graphs can also be classified according to whether they contain a cycle: \textbf{cyclic directed graphs} contain a cycle (Figure \ref{fig:dir_graph}), while \textbf{directed acyclic graphs (DAGs)} do not (Figure \ref{fig:dag}).\\
+
+Finally, any of these graph types can assign a value, called a \emph{weight}, to each edge.\\
+A \textbf{weighted graph} \textit{G} (Figure \ref{fig:weighted_graph}) associates a numeric value with every element of \textit{E(G)}. Comparing these weights makes it possible to perform operations such as finding a minimum-cost path between two vertices.
+
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{0.3\textwidth}
+		\centering
+		\includegraphics[width=0.8\linewidth]{Images/undirected_graph.png}
+		\caption{Example of an undirected graph}
+		\label{fig:udir_graph}
+	\end{subfigure}%
+\begin{subfigure}{0.3\textwidth}
+	\centering
+	\includegraphics[width=0.8\linewidth]{Images/directed_graph.png}
+	\caption{Example of a directed graph containing a cycle}
+	\label{fig:dir_graph}
+\end{subfigure}%
+	\begin{subfigure}{0.4\textwidth}
+		\centering
+		\includegraphics[width=0.8\linewidth]{Images/dag.png}
+		\caption{Example of a DAG (directed acyclic graph)}
+		\label{fig:dag}
+	\end{subfigure}
+	\begin{subfigure}{1.0\textwidth}
+		\centering
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.7\linewidth]{Images/weight_undirected_graph.png}
+		\end{subfigure}%
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.7\linewidth]{Images/weighted_dag.png}
+		\end{subfigure}
+		\caption{Two examples of weighted graphs}
+		\label{fig:weighted_graph}
+	\end{subfigure}
+	\label{fig:graph_flavours}
+	\caption{Different types of graphs}
+\end{figure}
+
+
+\subsection{Graph Representations}\label{subsec:graph_rappr}
+Graphs are often used to represent entities in computer memory. In this thesis, a directed graph represents the terrain on which the simulation operates.\\
+Two standard representations of a graph $G = (V, E)$ are a \emph{collection of adjacency lists} and an \emph{adjacency matrix}.
+
+\subsubsection{Adjacency Matrix Representation}
+Assume the vertices of $G = (V, E)$ are assigned arbitrary numbers from 1 to $\arrowvert V\arrowvert$. The adjacency-matrix representation is an $\arrowvert V\arrowvert \times \arrowvert V\arrowvert$ matrix whose entry $m_{ij}$ satisfies the following condition:\\
+\begin{equation*}
+m_{ij} = \begin{cases}
+1 &\text{if ($i,j$) $\in E$}\\
+0 &\text{otherwise}
+\end{cases}
+\end{equation*}
+The adjacency matrix shown in Figure \ref{fig:matrix_adj} uses memory quadratic in the number of vertices, regardless of the number of edges.\\
+For a weighted graph, the matrix replaces the value 1 that indicates an edge with that edge's weight. A special value such as 0, $\infty$, or \textit{NIL} indicates that no edge is present.\\
+An adjacency matrix is suitable for a \emph{dense graph}, where $\arrowvert E\arrowvert$ approaches $\arrowvert V\arrowvert ^2$, or when checking whether a particular edge exists must be fast.
+
+\subsubsection{Adjacency List Representation}
+An adjacency-list representation of $G = (V, E)$ is an array, denoted \textit{Adj}, containing $\arrowvert V\arrowvert$ lists, one for each vertex. Each list contains the vertices adjacent to its corresponding node. Figure \ref{fig:list_adj} shows an example.\\
+The memory required depends on the graph: the total length of the lists is $\arrowvert E\arrowvert$ for a directed graph and $2\arrowvert E\arrowvert$ for an undirected graph. In either case, the representation requires at most $\Theta(V+E)$ memory.\\
+This representation is suitable for most graphs because it compactly stores \emph{sparse graphs}, where $\arrowvert E\arrowvert$ is much smaller than $\arrowvert V\arrowvert ^2$. It also makes it easy to associate a weight with each edge.\\
+Its main disadvantage is that checking quickly for a specific edge is not possible, unlike with an adjacency matrix, which uses more memory.
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{1.0\textwidth}
+		\centering
+		\includegraphics[width=0.3\linewidth]{Images/graph_adj_matr.png}
+		\caption{The graph to represent}
+	\end{subfigure}
+	\begin{subfigure}{1.0\textwidth}
+		\centering
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.7\linewidth]{Images/adj_matrix.png}
+			\caption{Adjacency matrix representation}
+			\label{fig:matrix_adj}
+		\end{subfigure}%
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.7\linewidth]{Images/adjacency_list.png}
+			\caption{Adjacency list representation}
+			\label{fig:list_adj}
+		\end{subfigure}
+	\end{subfigure}
+	\label{fig:adj_matrix_graph}
+	\caption{Adjacency-list and adjacency-matrix representations of the same graph}
+\end{figure}
+
+\subsection{Graph Partitioning}\label{subsec:partitioning}
+Graph partitioning is a key preprocessing step for many large-scale applications implemented on parallel-computing platforms. Given a graph \textit{G}, the partitioning problem is to divide \textit{G} into smaller components with specified properties. For example, a $k$-way partition divides the vertex set into \textit{k} smaller components.\\
+A partition is considered good when few edges connect the separate components.\\
+Uniform graph partitioning divides a graph into components of similar size, measured by their number of nodes or their weights, while minimizing communication between components.
+
+%\subsubsection{Complexity}
+%Uniform partitioning is typically an \textit{NP-hard} problem. Solutions are often obtained with heuristic or approximation algorithms. The balanced partitioning problem can also be formulated as an \textit{NP-complete} problem.
+
+\subsection{Minimum Spanning Trees}\label{subsec:mst_description}
+\begin{defn}
+Given a connected, undirected graph $G = (V, E)$, a \emph{spanning tree} of G is a subset $T \subseteq E$ such that the subgraph $S = (V, T)$ is a connected, acyclic, undirected tree.
+\end{defn}
+A spanning tree is therefore a subgraph of G that contains all its vertices and is both acyclic and connected.\\
+Given a weight function $\omega: E \rightarrow \mathbb{R}$, define the cost of a spanning tree as the sum of the weights of its edges:
+\begin{equation}
+\omega(T) = \sum_{e \text{ } \in \text{ } T} \omega(e)
+\end{equation}
+\begin{defn}
+	Given a connected, undirected graph $G = (V, E)$ with weighted edges, a \emph{minimum spanning tree} of G is a spanning tree with minimum cost. It is abbreviated as \emph{MST}.
+\end{defn}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.5\textwidth]{Images/mst_example.png}
+	\caption{Example of a minimum spanning tree (MST)}
+	\label{fig:mst_simple}
+\end{figure}
+
+\subsubsection{The Fundamental Theorem of Minimum Spanning Trees \cite{cormen}}\label{subsubsec:th_mst}
+\begin{defn}
+ A \emph{cut} $(S,V\backslash S)$ of an undirected graph $G = (V, E)$ is a partition of $V$.
+\end{defn}
+\begin{defn}
+An \emph{edge crosses} the cut $(S,V\backslash S)$ if one endpoint is in $S$ and the other is in $V\backslash S$.
+\end{defn}
+\begin{defn}
+	A cut \emph{respects} a set $A$ of edges if no edge in $A$ crosses the cut.
+\end{defn}
+\begin{defn}
+	An edge crossing a cut is \emph{light} if its weight is minimum among all edges crossing that cut.
+\end{defn}
+\begin{defn}
+	Given a set $A$ that is a subset of some minimum spanning tree, an edge is \emph{safe} for $A$ if adding it to $A$ leaves the resulting set as a subset of some minimum spanning tree.
+\end{defn}
+Because minimum-spanning-tree algorithms use \textit{greedy} strategies, it is important to verify that each edge selected is valid. The following theorem provides such a test.
+\begin{thm}(Fundamental). Let $G = (V, E, \omega)$ be a connected, weighted, undirected graph, and let:
+	\begin{itemize}
+	\item $A \subseteq E$ be contained in some minimum spanning tree;
+	\item $(S,V\backslash S)$ be a cut that respects $A$;
+    \item $(u, v) \in E$ be a light edge crossing the cut.
+	\end{itemize}
+Then $(u, v)$ is safe for $A$.
+\end{thm}
+
+\subsubsection{Prim's Algorithm}
+Having introduced the fundamental theorem (Section \ref{subsubsec:th_mst}), we can briefly describe \emph{Prim's algorithm}, which underlies the partitioning operations in this thesis (Chapter \ref{sec:fourth_sudd_dom}).\\
+Prim's algorithm relies on the fundamental theorem of minimum spanning trees (Section \ref{subsubsec:th_mst}). Its running time depends on the supporting data structure: with a priority queue it is $O(E\cdot \log(V))$, while with a \textit{Fibonacci heap} it is $O(E+V\cdot \log(V))$.\\
+In this algorithm, the edges in the set $A$ (the edges already selected) always form a single tree. Starting from a selected vertex $r \in V$, the algorithm adds a \textit{light edge} connecting $A$ to a vertex not yet in the tree at each step. This ensures that every added edge is \textit{safe}.\\
+A \textit{min-priority queue} keyed by \textit{key} manages the vertices that have not yet been added to the spanning tree.\\
+The \textit{key} of a vertex \textit{v} is the minimum weight of an edge connecting it to any vertex in the tree; if no such edge belongs to $A$, its \textit{key} is $\infty$.\\
+Each vertex also stores its predecessor in the $\pi$ field. These predecessors can be used to reconstruct the final tree in $A$.
+\begin{equation}
+	A = \{(v, v.\pi) : v \in (V \backslash \{r\})\}
+\end{equation}
+
+\begin{algorithm}[H]
+	\caption{Prim's minimum spanning tree algorithm}
+	\label{alg:Prim_Mst}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{MST-Prim}{graph G, weight\_function $\omega$, root\_node r}\\
+		\State{\textit{Q}: priority queue containing all vertices in \textit{V}}
+		\For{each \textit{u} $\in$ V(G)}
+		\Let{\textit{u.key}}{$\infty$}
+		\Let{\textit{u.}$\pi$}{\textit{NIL}} 
+		\EndFor
+		\Let{\textit{r.key}}{0}
+		\Let{\textit{Q}}{\textit{V(G)}}
+		\While{\textit{Q} $\neq$ 0}
+		\Let{\textit{u}}{EXTRACT-MIN(\textit{Q})}
+		\For{each \textit{v} $\in$ \textit{G.Adj[u]}}
+		\If{$v \in Q$ and $\omega(u,v) < v.key$}
+		\Let{\textit{v.key}}{$\omega(u,v)$}
+		\Let{\textit{v.}$\pi$}{\textit{v}}
+		\EndIf
+		\EndFor
+		\EndWhile
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.7\textwidth]{Images/prim_example.png}
+	\caption{Example of Prim's algorithm}
+	\label{fig:prim_alg}
+\end{figure}
+

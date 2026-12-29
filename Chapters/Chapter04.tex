@@ -1,0 +1,452 @@
+% !TeX spellcheck = en_US
+
+\section{Domain Partitioning}\label{sec:fourth_sudd_dom}
+As discussed in Section \ref{subsec:partitioning}, domain partitioning—primarily through \textit{graph partitioning}—is a key preprocessing step for many applications running on distributed architectures. A suitable partition can make better use of the computing power provided by a \textit{supercomputer}.\\
+To run the \textit{Shallow Water Equation on GPU} project on a distributed-node architecture and obtain enough computing power to complete simulations in a reasonable time, the application was modeled for that architecture.\\
+This thesis focuses on partitioning the domain across multiple nodes.\\
+This chapter introduces the partitioning criterion and explains its implementation.\\
+Several versions of the partitioning approach are considered, with different results in terms of load balancing (the number of elements in each subdomain) and communication between subdomains.\\
+The versions are then compared.
+
+\subsection{Domain Structure}
+Before describing the partitioning operations, we first examine the domain itself.\\
+As explained in Chapter \ref{sec:first_swe}, the physical domain of the numerical water-flow simulation is a region of terrain. Cells and blocks map the information describing this region into a logical domain.\\
+This thesis considers blocks only, without considering their component cells, because the information relevant to the simulation is provided by the blocks rather than by individual cells.\\
+Here, multiresolution refers to differences in block resolution, not in the resolution of the cells that make up each block.\\
+
+\subsubsection{Graph Properties}
+The physical domain is represented in the program as a directed graph (Section \ref{subsubsec:graph_type}). Its vertex set \textit{V} is the set of blocks, and its edge set \textit{E} represents the communications between each block and its neighbors.\\
+In this graph, every block has an incoming and an outgoing edge for each neighbor. From this point onward, we treat the graph as undirected: adjacency between a block and a neighbor is represented by a single edge $(block,neighbor) \equiv (neighbor,block)$, replacing the incoming and outgoing edges without changing the domain structure, as shown in Figure \ref{fig:domain_graph}.\\
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1.0\textwidth]{Images/domain_mono_id.png}
+	\caption{Graph of a real domain without multiresolution}
+	\label{fig:domain_graph}
+\end{figure}
+
+\subsubsection{Graph Representation}
+The graph is represented in memory by the \textit{neigh} array (Section \ref{subsubsec:data_types_swe}), which combines the advantages of adjacency lists and adjacency matrices (Section \ref{subsec:graph_rappr}). This is possible because each block has a fixed, small number of neighbors (eight). The \textit{neigh} array therefore provides efficient access to each block's neighbors while using $\Theta(V+E)$ memory.\\
+For example, to inspect all neighbors of block \textbf{K}, scan the eight entries from \textit{neigh}[\textbf{K}$.id*8$] to \textit{neigh}[\textbf{K}$.id*8 + 7$]. To inspect a neighbor in a specific direction (North, South, $\ldots$), use the index associated with that direction in the diagram in Figure \ref{fig:disp_neigh} of Chapter \ref{sec:first_swe}. For example, the North neighbor of \textbf{K} is available in one access at \textit{neigh}[\textbf{K}.$id*8 + 6$], because North is associated with index 6.
+
+\subsubsection{Multiresolution in the Graph}
+Multiresolution strongly affects the topology of the graph representing the domain and changes the relationship between the number of nodes and the area represented by regions of different interest. High-resolution regions are computationally expensive and have many connections, whereas low-resolution regions contain fewer blocks and communications.\\
+The partitioning algorithm uses this difference: it aims to distribute computationally expensive regions evenly among the subdomains and place cuts in areas with fewer communications, reducing the data-exchange \textit{overhead}.
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{1.0\textwidth}
+		\centering
+		\includegraphics[width=1.0\linewidth]{Images/domain_multi_res_id.png}
+		\caption{Graph with vertices proportional to the represented terrain area\newline}
+		\label{fig:graph_multi}
+	\end{subfigure}
+	\begin{subfigure}{1.0\textwidth}
+		\centering
+		\includegraphics[width=1.0\linewidth]{Images/domain_multi_res_equi_id.png}
+		\caption{Graph with uniform vertices}
+		\label{fig:graph_multi_equiv}
+	\end{subfigure}
+	\caption{Graph of a real multiresolution domain}
+	\label{fig:domain_graph_multi}
+\end{figure}
+
+From this point onward, graphs are drawn with rectangular vertices and without the edges connecting them. This representation, created with Graphviz \cite{graphviz} and shown in Figure \ref{fig:square_graph}, provides a clearer overview of the domain.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1.0\linewidth]{Images/square_node.png}
+	\caption{Graph representation used}
+	\label{fig:square_graph}
+\end{figure}
+
+\subsection{Algorithm Data Structures}
+The algorithm requires data structures that efficiently process the domain by associating additional information with each graph node (that is, each block).\\
+The \emph{Block} data type (shown in Listing \ref{lst:block_struct}) stores the original graph information (\textit{id\_block, id\_resolution, neighbors}) along with other parameters needed by the partitioning algorithm.\\
+\begin{lstlisting}[ 
+label={lst:block_struct},
+caption={The \textit{Block} data structure}]
+	struct Block
+	{
+		int id_block;
+		char resolution;
+		int id_subdomain;
+		int key;
+		bool in_other_subdomain;
+		struct neigh_t neighbors[4];
+	};
+\end{lstlisting}
+\textit{Block} stores neighbor information in the \textit{neighbors} array, which retains the \textit{neigh\_t} type (Section \ref{subsubsec:data_types_swe}).\\
+Although one might expect otherwise, \textit{neighbors} has four entries rather than eight. Communication with diagonal neighbors occurs only in special adjacency cases and therefore does not affect the partitioning criteria. The association between array index and block direction is preserved by the new scheme shown in Figure \ref{fig:new_scheme_neigh}.\\
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1.0\textwidth]{Images/neigh_disp_my.png}
+	\caption{The new mapping scheme}
+	\label{fig:new_scheme_neigh}
+\end{figure}
+
+During partitioning, the graph is represented by an array of \textit{Block} elements called \emph{adjacency\_list}, which mirrors the properties of \textit{neigh}.
+
+\subsection{Partitioning with Multiple MSTs}
+Having introduced the main data structures and graph structure, we can now describe the first stages of the partitioning algorithm.\\
+As noted above, a good distribution of the domain across computing nodes should meet two requirements:
+\begin{itemize}
+	\item Balance the amount of information, and therefore the number of blocks, across subdomains;
+	\item Minimize communication between computing nodes by placing graph cuts where few edges cross between subdomains.
+\end{itemize}
+
+Given the multiresolution structure and the resulting graph topology, these requirements can be restated as follows:
+\begin{itemize}
+	\item Distribute high-resolution regions as evenly as possible;
+	\item Place cuts in low-resolution regions.
+\end{itemize}
+
+The partitioning algorithm aims to meet these requirements using the concept of a \textit{minimum spanning tree} with equally weighted edges (Section \ref{subsec:mst_description}).\\
+Specifically, it uses a forest of MSTs that explore the graph simultaneously.\\
+
+
+\subsubsection{Partitioning an Ideal Domain}
+The initial idea was to partition an \emph{ideal domain} containing one high-resolution region for each computing node, with each region gradually decreasing toward areas of minimum resolution. Such a domain is easy to partition optimally using minimum spanning trees.\\
+Each MST, representing the partition assigned to a computing node, would cover a high-resolution region and its surrounding intermediate-resolution areas, stopping when it reaches the \emph{leaves} of another MST (Figure \ref{fig:mst_stop}). The other MST would likewise have incorporated higher-resolution regions into its internal nodes.\\
+In this ideal configuration, the MSTs would meet in the lowest-resolution areas, identifying a region where a cut could minimize communication.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.5\textwidth]{Images/correct_cuts.png}
+	\caption{Stopping boundaries of the MSTs in the forest}
+		\label{fig:mst_stop}
+	\centering{Each graph vertex shows its weight, and every edge is assumed to have unit weight.}
+
+\end{figure}
+This initial approach has clear limitations: it requires an ideal domain, which is not representative of the real cases of interest, and it assumes that the starting blocks needed for an optimal partition are known in advance.\\
+
+\subsubsection{Random Roots}\label{subsubsec:random_roots}
+Partitioning with \emph{multiple MSTs} (running several MSTs over the same domain) remains a useful starting point. With suitable starting points, this approach can exploit the graph topology to create balanced partitions and cuts with few communications.\\
+With appropriate roots, the MSTs could divide the blocks evenly.\\
+Because all edges have the same weight, each tree would stop growing when its leaves meet leaves of another tree with a similar weight (as shown in Figure \ref{fig:mst_stop}), indicating that the trees contain a balanced number of blocks.\\
+If the roots were placed at the centers of the regions with the highest information density\footnote{Regions with the highest resolution and greatest distance from low-resolution areas}, this approach could also place cuts in topologically lighter regions, where fewer communications occur.\\
+Ideally, placing roots at the most interior points of the domain (the centers of the densest regions) would map each region to a tree according to its block density. In particular, lower-density regions would form the leaves of the trees and therefore the locations of the cuts.\\
+As an initial approach for real cases, a multi-MST partitioning method with randomly selected roots was implemented and run repeatedly to find an acceptable solution.\\
+Figure \ref{fig:random_root} shows a partition produced from random starting roots.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.9\textwidth]{Images/random_root_selection.png}
+	\caption{Partitioning the domain into four regions from random roots}
+		\label{fig:random_root}
+\centering{Roots are highlighted in different colors.}
+
+\end{figure}
+\paragraph{Multi-Root Implementation of Prim's Algorithm}~\\
+Listing \ref{alg:my_prim_multi} gives pseudocode for a version of Prim's algorithm (Algorithm \ref{alg:Prim_Mst}) used for partitioning. It accepts a parameterized number of \emph{roots} and therefore of MSTs.\\
+\textit{roots} is the list of roots, and \textit{adjacency\_list} is the previously described array of \textit{Block} elements.
+\begin{algorithm}[H]
+	\caption{Prim Multi Source}
+	\label{alg:my_prim_multi}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{PRIM\_MULTI-MST}{roots\_list \textit{roots}, array\_Block \textit{adjacency\_list}}
+		
+		\State{\color{blue}{// Initialize all vertices}}
+		\For{each \textit{u} $\in$ \textit{adjacency\_list}}
+		\Let{\textit{u.key}}{$\infty$}
+		\Let{\textit{u.id\_subdomains}}{\textit{NIL}}
+		\Let{\textit{u.in\_other\_subdomain}}{FALSE} 
+		\EndFor
+		
+		\State{\color{blue}{// Initialize all roots}}
+		\Let{\textit{i}}{0}
+		\For{each \textit{r} $\in$ \textit{roots}}
+		\Let{\textit{r.key}}{0}
+		\Let{\textit{r.id\_subdomains}}{\textit{i}}
+		\Let{\textit{i}}{$i+1$}
+		\EndFor
+		\State{\textit{Q}: priority queue ordered by the
+			\textit{key}}
+		\Let{\textit{Q}}{\textit{roots}}
+		\Let{\textit{count}}{0}
+		
+		\While{count $<$ \textit{adjacency\_list.size}}
+		\Let{\textit{u}}{EXTRACT-MIN(\textit{Q})}
+		
+		\If{!(\textit{u.in\_other\_subdomain})}
+		\State{\color{blue}{// The minimum is added to the tree}}
+		\Let{\textit{u.in\_other\_subdomain}}{TRUE}
+		\State{\color{blue}{// Examine the neighbors}}
+		\For{each \textit{v} $\in$ \textit{u.neighbors}}
+		\State{\color{blue}{// In this example, every edge has weight 1}}
+		\If{$v \in adjacency\_list$ and ($u.key+1) < v.key$}
+		\Let{\textit{v.key}}{$u.key+1$}
+		\Let{\textit{v.subdomains}}{\textit{u.subdomains}}
+		\Let{\textit{count}}{\textit{count} + 1}
+		\EndIf
+		\EndFor
+		\EndIf
+		\EndWhile
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+After execution, the subdomains can be reconstructed by inspecting the \textit{id\_subdomain} fields of all blocks in \textit{adjacency\_list}. Alternatively, each block's \textit{id} can be added to a list for its subdomain whenever an MST permanently incorporates that block (Algorithm \ref{alg:my_prim_multi}, line 19).
+
+\subsection{Root Selection}
+A partitioning method was implemented that uses multiple MSTs to exploit the topology of the multiresolution graph. However, it uses random roots, so many attempts may be required to obtain a satisfactory partition.\\
+To address this problem, a criterion for \emph{root selection} was developed.\\
+The criterion proposed in this thesis is based on the concept of a \emph{local maximum}.\\
+Before defining local maxima, we introduce the \emph{distance transform}.
+
+\subsubsection{Distance Transform and Local Maxima}\label{subsubsec:local_max_map_transf}
+The \textit{distance transform}, or \textit{distance map}, is commonly used in image representation. It transforms a binary image\footnote{An image with only two color levels, typically black and white} into a grayscale image \cite{distance_transform}. The transformation preserves the image structure while gradually changing the color level from the interior toward the boundaries.
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{0.5\textwidth}
+	\centering
+	\includegraphics[width=0.5\textwidth]{Images/distance_t_1.jpg}
+	\caption{Image before the transformation}
+	\end{subfigure}%
+	\begin{subfigure}{0.5\textwidth}
+	\centering
+	\includegraphics[width=0.5\textwidth]{Images/distance_t_2.jpg}
+	\caption{The same image after the transformation}
+    \end{subfigure}
+	\caption{Distance transform applied to a binary image}
+	\label{fig:map_transform_example}
+\end{figure}
+
+The same idea can be applied in reverse: starting from the outer points, values can increase toward interior points that are farther from the boundary than their neighbors.\\
+Applying this approach to the domain being partitioned creates a discrete, linear distribution of weights.\\
+In particular, a distance-map transformation can start at the centers of locally lowest-resolution regions (those adjacent only to higher-resolution regions) and increase the values with distance.\\
+The resulting distribution forms a kind of \textquotedblleft curve\textquotedblright~over the resolutions: instead of widely spaced quantized values\footnote{The values represent resolution levels 1, 2, 3, and 4}, the distribution becomes denser. Taking distances to neighboring resolution levels into account makes it possible to search for local maxima by following the gradient (Figure \ref{fig:local_max_graph}).
+Graph vertices whose values are greater than those of their neighbors are identified as \emph{local maxima}. They represent the interior points of regions with locally maximum resolution.\\
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1.0\textwidth]{Images/maximum_local_domains.png}
+	\caption{Domain graph with local maxima highlighted in black}
+	\label{fig:local_max_graph}
+\end{figure}
+
+The following pseudocode describes the transformation used to identify local maxima in the domain; it uses Algorithm \ref{alg:my_prim_multi}:
+\begin{algorithm}[H]
+	\caption{Map Transform}
+	\label{alg:my_map_transfor}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{map\_transform}{array\_Block \textit{adjacency\_list}}
+		\State{\color{blue}{// Initialize all vertices}}
+		\For{each \textit{u} $\in$ \textit{adjacency\_list}}
+		\Let{\textit{u.key}}{$\infty$}
+		\Let{\textit{u.in\_other\_subdomain}}{FALSE} 
+		\EndFor
+		
+		\State{\color{blue}{// Process one resolution level at a time}}		\Let{\textit{res}}{\textit{min\_res\_value}}
+		\While{\textit{res} $\leq$ \textit{max\_res\_value}}
+		\State{\color{blue}{Define \textit{adjacency\_list}(\textit{res\_value}) as the set}}
+		\State{\color{blue}{of nodes at resolution \textit{res\_value}}}
+		\Let{\textit{Q}}{\textit{adjacency\_list}(\textit{res\_value})}
+		\Let{is\_L}{FALSE}
+		\While{{Q} $\neq 0$}
+		\If{EXISTS\_LOW(\textit{Q})\color{orange}{$^1$}\color{black} and \textit{res} $\neq$ \textit{min\_res\_value}}
+		\Let{\textit{start\_node}}{EXTRACT\_BOUNDARY\_L(\textit{Q})\color{orange}{$^2$}\color{black}}
+		\Let{\textit{is\_L}}{TRUE}
+		\Else
+		\Let{\textit{start\_node}}{EXTRACT\_BOUNDARY\_H(\textit{Q})\color{orange}{$^3$}\color{black}}
+		\EndIf
+		\State{MST\_WEIGHT\_DIST(\textit{start\_node, is\_L, adjacency\_list, Q})\color{orange}{$^4$}}
+		\EndWhile
+		\EndWhile
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+\begin{itemize}
+\color{orange}\item[1]\color{black}EXISTS\_LOW (line 10) checks whether at least one block has a neighbor at a lower resolution;
+\color{orange}\item[2]\color{black}EXTRACT\_BOUNDARY\_L (line 11) selects a starting block that communicates with lower-resolution neighbors;
+\color{orange}\item[3]\color{black}EXTRACT\_BOUNDARY\_H (line 14) selects a block on the domain boundary or with at least one higher-resolution neighbor;
+\color{orange}\item[4]\color{black}MST\_WEIGHT\_DIST (line 15) is described in Algorithm \ref{alg:dist_weight_mst}.
+\end{itemize}
+
+\begin{algorithm}[H]
+	\caption{MST Weight Redistribution}
+	\label{alg:dist_weight_mst}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{MST\_WEIGHT\_DIST}{Block \textit{start\_node}, bool \textit{is\_L}, array\_Block \textit{adjacency\_list}, list\_same\_res\ \textit{Q}}
+	    \Let{T}{EXTRACT\_COMMUNICANT(\textit{Q}, \textit{res\_start})\color{mygreen}{$^1$}\color{black}}
+		
+		\If{\textit{is\_L}}
+	   
+		\Let{\textit{list\_start\_node}}{COMPLETE\_BOUNDARY\_L(\textit{start\_node}, \textit{T})\color{mygreen}{$^2$}\color{black}}
+		
+		\Let{\textit{new\_start}}{PRIM\_MULTI-MST\_central(\textit{list\_start\_node}, \textit{T})\color{mygreen}{$^3$}\color{black}}
+		\Let{\textit{T}[\textit{new\_start}]\textit{.key}}{0}
+		\Else
+		
+	
+		\Let{\textit{list\_start\_node}}{COMPLETE\_BOUNDARY\_H(\textit{start\_node}, \textit{T})\color{mygreen}{$^4$}\color{black}}
+		\State{BOUNDARY\_WEIGHT(\textit{list\_start\_node}, \textit{adjacency\_list})\color{mygreen}{$^5$}\color{black}}
+		\EndIf
+		\State{PRIM\_MULTI-MST\_final(\textit{list\_start\_node}, \textit{T}, \textit{Q}, \textit{adjacency\_list})\color{mygreen}{$^6$}\color{black}}
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+\begin{itemize}
+\color{mygreen}\item[1]\color{black} EXTRACT\_COMMUNICANT (line 2) extracts all nodes in \textit{Q} that are connected to \textit{start\_node}, directly or indirectly, through blocks at the same resolution;
+\color{mygreen}\item[2]\color{black} COMPLETE\_BOUNDARY\_L (line 4) extracts all nodes in the region of \textit{start\_node} (\textit{T}) that have the same resolution and at least one lower-resolution neighbor;
+\color{mygreen}\item[3]\color{black} PRIM\_MULTI-MST\_central (line 5) runs Algorithm \ref{alg:my_prim_multi} and returns the node with the largest \textit{key} without changing \textit{T} globally;
+\color{mygreen}\item[4]\color{black} COMPLETE\_BOUNDARY\_H (line 8) extracts all nodes in the region of \textit{start\_node} (\textit{T}) that have the same resolution and at least one higher-resolution neighbor;
+\color{mygreen}\item[5]\color{black} BOUNDARY\_WEIGHT (line 9) resets the root weights (\textit{list\_start\_node}), assigning each root the weight of its \textquotedblleft lightest\textquotedblright~neighbor (including lower-resolution neighbors) plus 1, since every edge has unit weight;
+\color{mygreen}\item[6]\color{black} PRIM\_MULTI-MST\_final (line 10) runs Algorithm \ref{alg:my_prim_multi} on \textit{T} without setting the roots' \textit{key} values to 0. It also removes all blocks in \textit{T} from \textit{Q} and propagates the updated values to the corresponding blocks in \textit{adjacency\_list}.
+\end{itemize}
+
+
+\subsubsection{Random Local Maxima as Starting Points}
+Algorithm \ref{alg:my_map_transfor} identifies all local maxima in the graph. As the graph's most interior points, they are suitable roots for the MSTs, as discussed in Section \ref{subsubsec:random_roots}.\\
+Because the desired number of partitions is usually much smaller than the number of local maxima, a selection criterion is needed.\\
+One initial approach selected the roots for the partitioning algorithm (Algorithm \ref{alg:my_prim_multi}) randomly from all local maxima (Figure \ref{fig:randomo_local_max}).\\
+However, as Figure \ref{fig:randomo_local_max} shows, this approach does not guarantee an ideal partition.
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1.0\textwidth]{Images/random_root_selection_from_max.png}
+	\caption{Partitioning the domain into four regions from randomly selected local maxima}
+	\label{fig:randomo_local_max}
+\end{figure}
+
+
+\subsection{Multiple MSTs on Local Maxima}
+Once all local maxima have been computed, they can be used to produce a good partition.\\
+As defined in Section \ref{subsubsec:local_max_map_transf}, local maxima are the centers of regions with maximum information density (high resolution and far from low-resolution regions), and therefore lie in the densest parts of the graph. These locations are likely to have many blocks and, consequently, many communications nearby.\\
+For example, in the domain shown in Figure \ref{fig:local_max_graph}, where the local maxima have been computed, the regions with the fewest communications are the ones farthest from the local maxima.\\
+This is because the local maxima lie at the centers of the graph's most computationally intensive regions; moving away from them leads to regions with fewer blocks and lower resolution.\\
+
+\subsubsection{Ownership Regions and Ideal Cuts}\label{subsubsec:zone_app}
+This suggests placing cuts between blocks that are topologically farthest from the local maxima.\\
+The minimum-spanning-tree concept can again be used to identify these regions.\\
+Specifically, an MST rooted at each local maximum can be grown simultaneously over the same domain using Algorithm \ref{alg:my_prim_multi}.\\
+When the algorithm finishes, the graph can be divided into \textquotedblleft \emph{ownership regions}\textquotedblright, one for each local maximum (Figure \ref{fig:mst_local_max}).
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1.0\textwidth]{Images/membership_zones.png}
+	\caption{Ownership regions defined by the forest of MSTs}
+	\label{fig:mst_local_max}
+\end{figure}
+
+Once the \textquotedblleft ownership regions\textquotedblright~are defined, the outer boundaries of the MSTs correspond to regions farthest from the local maxima.\\
+If these areas have the fewest communications, cuts should follow the \emph{contact lines} between MSTs (shown in Figure \ref{fig:mst_stop}).\\
+Following these lines avoids cuts through regions with a high density of blocks.\\
+The contact lines therefore provide ideal locations for the cuts needed to partition the graph.
+
+\subsubsection{Merging Ownership Regions}\label{subsubsec:varius_merge}
+With potential cut lines identified, the graph can now be divided into the desired number of partitions.\\
+To preserve these safe cut regions, partitioning begins with the \textit{ownership regions}.\\
+Merging individual regions creates larger subdomains while preserving the previously identified \textit{cut lines}, resulting in a good graph partition.\\
+An iterative merging process is used: at each step, it selects two subdomains to merge until the desired number of partitions is reached.\\
+Several merging criteria are possible. The algorithm has multiple versions that differ in how they select the initial subdomain and which other partition to merge with it.\\
+The criteria are:
+\begin{itemize}
+	\item[1] Select the subdomain with the lowest (worst)\\
+	$number\_of\_blocks\mathbin{/}number\_of\_communications$ ratio, then merge it with the partition that most reduces its communications (Figure \ref{fig:nb_comm});
+	\item[2] Select the subdomain with the lowest (worst)\\
+	$number\_of\_blocks\mathbin{/}number\_of\_communications$ ratio, then merge it with the partition that produces the best combined ratio (Figure \ref{fig:nb_nb});
+	\item[3] Select the subdomain with the most communications, then merge it with the partition that most reduces its communications (Figure \ref{fig:comm_comm}).
+\end{itemize}
+Each of these three criteria has two variants: one allows merging non-adjacent neighbors to improve balance, while the other disallows it unless the resulting subdomains would be highly unbalanced.\\
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{1.0\textwidth}
+	\centering
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.9\textwidth]{Images/merge_nb_on_com_min_com.png}
+			Only adjacent neighbors allowed
+		\end{subfigure}%
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.9\textwidth]{Images/merge_nb_on_com_min_com_dist.png}
+			Non-adjacent neighbors allowed
+		\end{subfigure}
+	\caption{Optimizing the $number\_of\_blocks\mathbin{/}number\_of\_communications$ ratio and communications\newline}
+	\label{fig:nb_comm}
+	\end{subfigure}
+	\begin{subfigure}{1.0\textwidth}
+	\centering
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.9\textwidth]{Images/merge_nb_on_com_nb_on_com.png}
+			Only adjacent neighbors allowed
+		\end{subfigure}%
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.9\textwidth]{Images/merge_nb_on_com_nb_on_com_dist.png}
+			Non-adjacent neighbors allowed
+		\end{subfigure}
+	\caption{Optimizing the $number\_of\_blocks\mathbin{/}number\_of\_communications$ ratio\newline}
+	\label{fig:nb_nb}
+	\end{subfigure}
+	\begin{subfigure}{1.0\textwidth}
+	\centering
+	\begin{subfigure}{0.5\textwidth}
+		\centering
+		\includegraphics[width=0.9\textwidth]{Images/merge_min_com_min_com.png}
+		Only adjacent neighbors allowed
+	\end{subfigure}%
+	\begin{subfigure}{0.5\textwidth}
+		\centering
+		\includegraphics[width=0.9\textwidth]{Images/merge_min_com_min_com_dist.png}
+		Non-adjacent neighbors allowed
+	\end{subfigure}
+	\caption{Optimizing communications\newline}
+	\label{fig:comm_comm}
+\end{subfigure}
+	\caption{Comparison of the merging criteria}
+\end{figure}
+
+The different merging criteria produce different partitions of the same graph, but each yields an acceptable balance and communication cost without requiring the repeated attempts used by methods based on random roots.\\
+The result is a satisfactory domain partition that distributes the workload across an MPI system.
+
+
+\subsection{Comparisons}
+Figure \ref{fig:comm_confronto} presents two plots comparing the algorithm's stages and the criteria for merging \textit{ownership regions} (Section \ref{subsubsec:varius_merge}) using two metrics: load balance and total communications.\\
+The merging criteria are compared with one another and with other partitioning algorithms based on block position or randomly selected roots.
+%\begin{itemize}
+%	\item [1] Multi-MST Prim with merging that minimizes the number of communications;
+%	\item [2] Multi-MST Prim with communication-minimizing merges that also allow non-adjacent subdomains;
+%	\item [3] Multi-MST Prim with merging that optimizes the $number\_of\_blocks\mathbin{/}number\_of\_communications$ ratio and the number of communications;
+%	\item [4] Multi-MST Prim with the same ratio and communication objectives, allowing non-adjacent subdomains;
+%	\item [5] Multi-MST Prim with merging that optimizes the $number\_of\_blocks\mathbin{/}number\_of\_communications$ ratio;
+%	\item [6] Multi-MST Prim with the same ratio objective, allowing non-adjacent subdomains;
+%	\item [7] Domain partitioning into equal portions along the \textit{x}-axis;
+%	\item [8] Domain partitioning into equal portions along the \textit{y}-axis;
+%	\item [9] Multi-MST partitioning from random starting points (best result over 50 attempts);
+%	\item [10] Multi-MST partitioning from random \textit{local maxima} (best result over 50 attempts);
+%\end{itemize}
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{1.0\textwidth}
+		\centering
+		\includegraphics[width=0.9\textwidth]{Images/4_gpu.png}
+		\caption{Algorithm comparison with four partitions\newline}
+		\label{fig:confronto_4}
+	\end{subfigure}
+	\begin{subfigure}{1.0\textwidth}
+		\centering
+		\includegraphics[width=0.9\textwidth]{Images/8_gpu.png}
+		\caption{Algorithm comparison with eight partitions}
+		\label{fig:confronto_8}
+	\end{subfigure}
+
+	\caption{Comparison of the different partitions}
+		\label{fig:comm_confronto}
+\end{figure}
+
+
+As expected, the plots in Figure \ref{fig:comm_confronto} do not show fewer communications for ownership-region partitions than for partitions based on random roots. In fact, offset-based partitioning minimizes communications; this is likely due to the shape of the domain rather than an inherent property of that partitioning method.\\
+In terms of load balance, ownership-region partitions perform well compared with the alternatives. They perform especially well when merges between non-adjacent subdomains are allowed.
+
+\subsubsection{Final Results}
+The comparison of the partitioning algorithms (Figure \ref{fig:comm_confronto}) does not show the expected substantial reduction in communications from the \textit{ownership-region} method.\\
+This is because the method partitions the domain using regions whose basic shapes never change: each final subdomain is simply a union of the initial MSTs.\\
+The limited improvement over algorithms based on random choices is therefore likely due to the rigid structure of the base subdomains, which produces non-ideal cuts. The ownership-region algorithm can identify where cuts should be placed, but does not always make those cuts in the most suitable way.\\
+
+By contrast, the final partitioning method proposed in this thesis consistently provides good block balance across partitions.\\
+This property is important because an unbalanced workload could cause significant overhead. Although no implementation is yet available to test the partitions in practice, workload imbalance appears likely to cause more slowdown than a high number of communications.\\
+
+In its final version (Section \ref{subsubsec:zone_app}), the algorithm finds partitions with an acceptable number of communications and nearly perfect balance\footnote{Balance improves when merges between non-adjacent subdomains are allowed}.\\
+With a few adjustments, the proposed partitioning approach could provide a good basis for partitioning the different domains processed by \textit{sweGPU}, regardless of their specific structure.\\
+In particular, running a forest of MSTs with appropriate roots over the same multiresolution domain appears to provide better partitions than classical graph-partitioning algorithms \cite{krapis_lab}.
+The best results are produced by the algorithm that optimizes the $number\_of\_blocks\mathbin{/}number\_of\_communications$ ratio and the number of communications, while disallowing non-adjacent subdomains.

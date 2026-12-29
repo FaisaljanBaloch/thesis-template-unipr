@@ -1,0 +1,23 @@
+	% !TeX spellcheck = en_US
+
+	\section{Future Work}
+
+	\subsection*{Variations to the Partitioning Criteria}
+	The partitioning algorithm studied in this thesis aims to find an acceptable domain partition for distribution across computing nodes. The goal was not to find an optimal algorithm, but one that produces an acceptable partition with relatively low overhead, balancing the subdomains while limiting communication between nodes.\\
+	Because a distributed version of \textit{sweGPU} has not yet been implemented, the costs of distribution are unknown, particularly the overhead caused by communication and by workload imbalance.\\
+	Once a multi-node version is implemented, these overheads can be measured and the algorithm can be adjusted according to the factors that most affect partitioning. For example, if communication overhead proves negligible compared with imbalance, the algorithm could enforce an exact division of cells among nodes, even if this increases communication.
+	\subsection*{Improvements to the Partitioning Algorithm}
+	The algorithm discussed in Chapter \ref{sec:fourth_sudd_dom} could also be improved in several ways:
+\begin{itemize}
+		\item Because the final stage forms partitions by merging smaller subdomains, the cuts between partitions can be irregular. This may lead to slightly more communication than expected.\\
+		A small post-processing procedure could intelligently reassign blocks along the cuts.
+	
+		\item The algorithm assumes that many local maxima are available as starting points for a good partition. Although real domains are complex and generally contain many local maxima, their number could be smaller than the desired number of partitions.
+	A special case should handle this situation. For example, the domain could be partitioned according to block position, since few local maxima imply a more uniform domain.
+\end{itemize}
+
+	\subsection*{Changes to the MPI Model}
+	As explained above, the final version of \textit{sweGPU} is still under development. The MPI model will therefore need to evolve to match the architecture defined during development of the distributed program.\\
+	The MPI model should also support communication involving multiple GPUs installed on the same node.\\
+	A simple algorithm will also be needed to let nodes reconstruct the order of received information.\\
+	One possible approach is to store outgoing data in a consistent order. For example, boundary information for blocks could be stored according to block ID, with each block's data ordered by boundary direction\footnote{North first, East second, and so on.}.

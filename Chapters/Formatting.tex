@@ -1,0 +1,234 @@
+\chapter{Formatting}\label{chapter:formatting}
+Begin each chapter with a short introduction to the topics it covers.
+This chapter demonstrates how to format common elements in a computer science thesis.
+
+
+\section{Chapters, Sections, and Subsections}\label{sec:cap_sec_subsec}
+Use chapters, sections, and subsections appropriately; do not use them as substitutes for bulleted lists.
+Chapters should cover the thesis's major topics, such as \textbf{Background}, \textbf{Objectives}, \textbf{Design and Implementation}, and \textbf{Results}.
+These chapters are only a suggested outline and should be adapted to the needs of your work.
+
+Sections should cover topics within the broader area defined by a chapter.
+For example, if your thesis uses several techniques, you could divide the \textbf{Design and Implementation} chapter into sections, one for each technique.
+
+Subsections can describe distinct concepts within a section, each with a clear purpose.
+Do not create a subsection merely to divide a continuous discussion. Use paragraph breaks to separate related ideas and ``$\backslash\backslash$'' to force a line break.
+
+\subsection{Example Subsection}\label{subsec:example-subsection}
+\blindtext
+
+\section{Figures}\label{sec:images}
+The following examples show how to include figures.
+Figure~\ref{fig:one} shows a single image with the ``\textbf{ht}'' placement option, which asks LaTeX to place the figure here if possible, or otherwise at the top of a page.
+Figure~\ref{fig:two} shows a figure containing two subfigures, also using ``\textbf{ht}''.
+Figure~\ref{fig:three} shows a figure containing three subfigures and uses ``\textbf{H}'', which forces the figure to stay at the specified location. Avoid this option unless necessary.
+Refer to each figure in the text so that its purpose is clear.
+Subfigures can also be referenced individually; for example, Figure~\ref{fig:lev1} contains two additional subfigures.
+\begin{figure}[ht]
+	\centering
+	\includegraphics[width=0.3\textwidth]{Images/block_on_grid.png}
+	\caption{Figure with a single image}
+	\label{fig:one}
+\end{figure}
+
+\begin{figure}[ht]
+	\centering
+	\begin{subfigure}{0.3\textwidth}
+		\includegraphics[width=1.0\textwidth]{Images/physical_block_layout.png}
+		\caption{Physical block layout}
+	\end{subfigure}%
+	\begin{subfigure}{0.3\textwidth}
+		\includegraphics[width=1.0\textwidth]{Images/logical_block_layout.png}
+		\caption{Logical block layout}
+	\end{subfigure}
+	\caption{Figure with two images}
+	\label{fig:two}
+\end{figure}
+
+
+\begin{figure}[H]
+	\centering
+	\begin{subfigure}{0.5\textwidth}
+		\centering
+		\includegraphics[width=0.7\linewidth]{Images/level_less_than_one.png}
+		\caption{\textit{lev} = -1\newline}
+		\label{fig:test1}
+	\end{subfigure}%
+	\begin{subfigure}{0.5\textwidth}
+		\centering
+		\includegraphics[width=0.7\linewidth]{Images/level_zero.png}
+		\caption{\textit{lev} = 0\newline}
+		\label{fig:test2}
+	\end{subfigure}
+	\begin{subfigure}{0.7\textwidth}
+		\centering
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.5\linewidth]{Images/larger_block1.png}
+		\end{subfigure}%
+		\begin{subfigure}{0.5\textwidth}
+			\centering
+			\includegraphics[width=0.5\linewidth]{Images/larger_block2.png}
+		\end{subfigure}
+		\caption{\textit{lev} = 1}
+		\label{fig:lev1}
+	\end{subfigure}
+	\caption{Figure with three subfigures, one of which contains two images}
+	\label{fig:three}
+\end{figure}
+
+\section{Code, Definitions, and Tables}\label{sec:code}
+The following examples show code, definitions, tables, and other elements.
+
+\begin{algorithm}[ht]
+	\caption{Pseudocode example}
+	\label{alg:Prim_Mst}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{MST-Prim}{graph G, weight\_function $\omega$, root\_node r}\\
+		\State{\textit{Q}: priority queue containing all vertices in \textit{V}}
+		\For{each \textit{u} $\in$ V(G)}
+		\Let{\textit{u.key}}{$\infty$}
+		\Let{\textit{u.}$\pi$}{\textit{NIL}} 
+		\EndFor
+		\Let{\textit{r.key}}{0}
+		\Let{\textit{Q}}{\textit{V(G)}}
+		\While{\textit{Q} $\neq$ 0}
+		\Let{\textit{u}}{EXTRACT-MIN(\textit{Q})}
+		\For{each \textit{v} $\in$ \textit{G.Adj[u]}}
+		\If{$v \in Q$ and $\omega(u,v) < v.key$}
+		\Let{\textit{v.key}}{$\omega(u,v)$}
+		\Let{\textit{v.}$\pi$}{\textit{v}}
+		\EndIf
+		\EndFor
+		\EndWhile
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+
+\begin{minipage}{\textwidth}
+\begin{lstlisting}[caption={C++ data structure definition (not an algorithm)},
+	label={lst:block_struct}]
+	struct Block
+	{
+		int id_block;
+		char resolution;
+		int id_subdomain;
+		int key;
+		bool in_other_subdomain;
+		struct neigh_t neighbors[4];
+	};
+\end{lstlisting}
+\end{minipage}
+
+
+
+\begin{algorithm}[ht]
+	\caption{Imperative code example}
+	\label{alg:my_prim_multi}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{PRIM\_MULTI-MST}{roots\_list \textit{roots}, array\_Block \textit{adjacency\_list}}
+		
+		\State{\color{blue}{// Initialize all vertices}}
+		\For{each \textit{u} $\in$ \textit{adjacency\_list}}
+		\Let{\textit{u.key}}{$\infty$}
+		\Let{\textit{u.id\_subdomains}}{\textit{NIL}}
+		\Let{\textit{u.in\_other\_subdomain}}{FALSE} 
+		\EndFor
+		
+		\State{\color{blue}{// Initialize all roots}}
+		\Let{\textit{i}}{0}
+		\For{each \textit{r} $\in$ \textit{roots}}
+		\Let{\textit{r.key}}{0}
+		\Let{\textit{r.id\_subdomains}}{\textit{i}}
+		\Let{\textit{i}}{$i+1$}
+		\EndFor
+		\State{\textit{Q}: priority queue ordered by the
+			\textit{key}}
+		\Let{\textit{Q}}{\textit{roots}}
+		\Let{\textit{count}}{0}
+		
+		\While{count $<$ \textit{adjacency\_list.size}}
+		\Let{\textit{u}}{EXTRACT-MIN(\textit{Q})}
+		
+		\If{!(\textit{u.in\_other\_subdomain})}
+		\State{\color{blue}{// Add the minimum permanently to the tree}}
+		\Let{\textit{u.in\_other\_subdomain}}{TRUE}
+		\State{\color{blue}{// Examine the neighbors}}
+		\For{each \textit{v} $\in$ \textit{u.neighbors}}
+		\State{\color{blue}{// In this example, every edge has weight 1}}
+		\If{$v \in adjacency\_list$ and ($u.key+1) < v.key$}
+		\Let{\textit{v.key}}{$u.key+1$}
+		\Let{\textit{v.subdomains}}{\textit{u.subdomains}}
+		\Let{\textit{count}}{\textit{count} + 1}
+		\EndIf
+		\EndFor
+		\EndIf
+		\EndWhile
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[ht]
+	\caption{Example C++ algorithm}
+	\label{lst:genic_mpi}
+	\begin{lstlisting}
+		#include (*@\textquotedblleft@*)mpi.h"
+		
+		(*@~ ~ ~ ~\raisebox{-1pt}[0pt][0pt]{$\vdots$}@*)
+		
+		main(int argc, char** argv){
+			
+			(*@~ ~ ~ ~ ~ ~ ~ ~ ~ ~{\raisebox{-1pt}[0pt][0pt]{$\vdots$}}@*)
+			
+			// No MPI functions may be called before this point
+			MPI_Init(&argc, &argv);
+			
+			(*@~ ~ ~ ~ ~ ~ ~ ~ ~ ~{\raisebox{-1pt}[0pt][0pt]{$\vdots$}}@*)
+			
+			MPI_Finalize();
+			// No MPI functions may be called after this point
+			
+			(*@~ ~ ~ ~ ~ ~ ~ ~ ~ ~{\raisebox{-1pt}[0pt][0pt]{$\vdots$}}@*)
+		}	
+	\end{lstlisting}
+\end{algorithm}
+
+\begin{defn}[Example Definition]
+	A short example definition.
+\end{defn}
+
+\begin{table}[ht]
+	\centering
+	\resizebox{0.99\linewidth}{!}{
+		\begin{tabular}{||c||c|c|c|c|c|c|c|c|c|c||}
+			\hhline{|t:=:t:==========:t|}
+			CT scan &\phantom{00}01\phantom{00}&\phantom{00}02\phantom{00}&\phantom{00}03\phantom{00}&\phantom{00}04\phantom{00}&\phantom{00}05&\phantom{00}06\phantom{00}&\phantom{00}07\phantom{00}&\phantom{00}08\phantom{00}&\phantom{00}09\phantom{00}&\phantom{00}10\phantom{00} \\
+			\hhline{|:=::==========:|}
+			Input arteries (n.) &66&175&76&134&198&172&154&108&91&65 \\
+			\hhline{||-||----------||}
+			Labeling time (s)&19.13&87.38&26.11&47.08&90.89&356.95&303.77&91.95&16.01&21.88 \\
+			\hhline{||-||----------||}
+			Grounding time (s)&9.76&52.45&9.57&22.88&70.34&47.52&37.44&17.98&10.61&8.04 \\
+			\hhline{||-||----------||}
+			Optimum time (s)&6.66&31.05&14.67&20.63&15.2&29.17&54.71&61.03&4.28&7.24 \\
+			\hhline{|b:=:b:==========:b|}
+		\end{tabular}
+	}
+	\vspace*{2mm}
+	\caption{Example table}
+	\label{tab:perf}
+\end{table}
+
+
+\section{Citations}
+Include bibliographic references for the sources used in your thesis.
+Use the ``cite'' command with the key of a BibTeX entry from the .bib file.
+For example, cite ``Artificial Intelligence: A Modern Approach'' with \cite{modernApproach} ($\backslash\text{cite}\{\text{modernApproach}\}$).
+This command retrieves the reference whose key is ``modernApproach'' from the bibliography file.
+To cite multiple sources, separate their keys with commas, as shown here: \cite{gelfond1998action,modernApproach,durfee1999distributed,de2003resource,allen2009complexity,bernstein2002complexity}.
+Entries that are not cited will not appear in the bibliography.
+\href{https://dblp.uni-trier.de/}{DBLP} and \href{https://scholar.google.com/}{Google Scholar} can help locate BibTeX references when you know a work's title.

@@ -1,0 +1,86 @@
+\documentclass{theme/uniprthesis}
+
+%%%%%%%%%%%Some Extra Packages%%%%%%%%%%%
+\usepackage[english]{babel}		% English names for automatically generated text
+\usepackage{todonotes}			% To ease the revision
+
+
+\usepackage{blindtext} 			% Dummy text for examples; remove when writing
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+%%%%% THESIS / TITLE PAGE INFORMATION
+% Everybody needs to complete the following:
+
+\title{Title of the Thesis}
+\author{First Name Last Name}
+\advisor{Prof. First Name Last Name}
+\college{Department of Mathematical, Physical and Computer Sciences}
+\degree{Degree Programme [Bachelor's in Computer Science | Master's in Computer Science]}
+\degreeyears{20XX--20XX}
+
+
+%\newcommand{\advisorSecond}{Prof. First Name2 Last Name2} % For multiple (up to 4) advisors; remaining ones are omitted if not defined
+%\newcommand{\advisorThird}{Dr. First Name3 Last Name3} % For multiple (up to 4) advisors
+%\newcommand{\advisorFourth}{Dr. First Name4 Last Name4} % For multiple (up to 4) advisors
+
+\newcommand{\coadvisor}{Prof. Co-advisor First Name Last Name} % For multiple (up to 4) co-advisors; remaining ones are omitted if not defined
+\newcommand{\coadvisorSecond}{Prof. Co-advisor First Name2 Last Name2} % For multiple (up to 4) co-advisors
+%\newcommand{\coadvisorThird}{Dr. Co-advisor First Name3 Last Name3} % For multiple (up to 4) co-advisors
+%\newcommand{\coadvisorFourth}{Dr. Co-advisor First Name4 Last Name4} % For multiple (up to 4) co-advisors
+
+
+\begin{document}
+
+\maketitle
+
+%%%% Dedication
+\newpage
+\thispagestyle{empty}
+\null\vspace{\stretch{1}}
+\begin{flushright}
+	\textit{Dedication}
+\end{flushright}
+\vspace{\stretch{3}}\null
+\newpage
+
+%%%% Contents and lists
+\pagestyle{plain}
+\pagenumbering{roman}
+\tableofcontents
+%
+\listoffigures    % Comment out if there are no figures
+\listofalgorithms % Comment out if there are no algorithms
+\listoftables     % Comment out if there are no tables
+%
+%
+%
+%%%% Introduction
+\include{Chapters/Introduction}
+%
+%%%% Main chapters
+\pagestyle{fancy}
+\include{Chapters/Formatting}
+\include{Chapters/Background}
+\include{Chapters/Objectives}
+\include{Chapters/Design-Implementation}
+\include{Chapters/Results}
+%
+%
+%%%% Conclusions
+\pagestyle{plain}
+\include{Chapters/Conclusion}
+%
+%%%% Bibliography
+\bibliographystyle{apalike} %{plain} -- Choose your preferred style
+\cleardoublepage
+\addcontentsline{toc}{chapter}{\bibname}
+\bibliography{./Bibliography}
+%
+\include{Chapters/Acknowledgements}
+%
+% Appendices
+\appendix
+\include{Chapters/Appendices/Appendix1}
+%
+\end{document}

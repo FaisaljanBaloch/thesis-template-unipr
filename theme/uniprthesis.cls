@@ -36,7 +36,7 @@
 }
 \makeatother
 
-%Italian Lables
+% Labels in English
 \makeatletter
 \renewcommand{\ALG@name}{Algorithm}
 \makeatother
@@ -100,19 +100,19 @@
 \fancyhead{}
 \fancyhead[LE, RO]{\leftmark}
 
-%%%%%%%%%%% Some useful Environments (woth italian labels)
+%%%%%%%%%%% Useful theorem environments
 \theoremstyle{plain}
 \newtheorem{thm}{Theorem}[section]
-\newtheorem{cor}[thm]{Corollario}
+\newtheorem{cor}[thm]{Corollary}
 \newtheorem{lem}[thm]{Lemma}
-\newtheorem{prop}[thm]{Proposizione}
+\newtheorem{prop}[thm]{Proposition}
 
 \theoremstyle{definition}
 \newtheorem{defn}{Definition}[section]
 \newtheorem{example}{Example}[section]
 
 \theoremstyle{remark}
-\newtheorem{oss}{Observations}
+\newtheorem{oss}{Observation}
 
 \makeatletter
 % Title Page
@@ -184,8 +184,8 @@
 		\vspace*{1.0em}
 		\ifdef{\coadvisor}{%
 			\ifdef{\coadvisorSecond}%
-			{{\large \raggedleft \textsc{Co-Supervisor(s):} \par}}%
-			{{\large \raggedleft \textsc{Co-Supervisor(s):} \par}}%
+			{{\large \raggedleft \textsc{Co-Supervisor:} \par}}%
+			{{\large \raggedleft \textsc{Co-Supervisor:} \par}}%
 			{\large \raggedleft {\nameStyle{\coadvisor}} \par}
 			\ifdef{\coadvisorSecond}%
 			{{\large \raggedleft {\nameStyle{\coadvisorSecond}} \par}

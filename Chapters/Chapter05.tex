@@ -1,0 +1,127 @@
+% !TeX spellcheck = en_US
+
+\section{The MPI Model}
+Once the domain partitioning has been defined (Chapter \ref{sec:fourth_sudd_dom}), the computing environment must be prepared to run the application in parallel across multiple nodes.\\
+This section introduces an MPI model that assigns partitions to computing nodes and manages communication between them.
+
+\subsection{Architecture and Data Distribution}
+The hardware architecture intended for the parallelized application is a distributed-memory \textit{MIMD} architecture (Figure \ref{fig:mimd}).\\
+Memory is distributed because each partition's information is known only to the node that contains it; other nodes can access it only through message exchange.\\
+Before running the distributed program, each node must be given the information it owns and the information it needs to communicate correctly with the other computing nodes.
+Each node needs to know only:
+\begin{itemize}
+	\item Which partition is assigned to each computing node;
+	\item The terrain-mapping data for every block in its partition;
+	\item The list of all blocks and their neighbors, stored in the \textit{neigh} array (Section \ref{subsubsec:data_types_swe});
+	\item The partition, and therefore the node, to which each domain block belongs.
+\end{itemize}
+
+\subsection{Precomputation Phase}
+The MPI model includes a precomputation phase that distributes all required information to the nodes.\\
+As is typical in distributed-computing systems, precomputation is performed by a single node, hereafter called the \emph{root}, which computes and distributes the information.\\
+In the precomputation phase for the MPI version of \textit{sweGPU}, the \textit{root} node is the only node that initially knows the domain information.
+Pseudocode \ref{alg:pre_compt_mpi} describes the precomputation performed by the \textit{root} (Figure \ref{fig:pre_proc_mpi}). Let \textit{D} be the set of domain information and \textit{par\_id\_to\_node} a function mapping each partition ID to its node.
+\begin{algorithm}[H]
+	\caption{Precomputation phase}
+	\label{alg:pre_compt_mpi}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{Data\_Distribution}{program\_data \textit{D}, func \textit{par\_id\_to\_node}}
+		\State{MPI::Init()}
+		\State{\color{blue}{// Send each partition to its assigned node}}
+		\If{\textit{rank} $\equiv$ \textit{root.rank}}
+		\Let{\textit{lists\_partitions}}{MAKE\_PARTITION(\textit{D.domain})}
+		\For{each \textit{partition} $\in$ \textit{lists\_partitions}}
+		\Let{\textit{node\_to\_send}}{\textit{par\_id\_to\_node(partition.id)}}
+		\If{\textit{node\_to\_send}$\neq$\textit{root.rank}}
+		\State{MPI\_NON\_BLOCKING\_SEND(\textit{partition}, node\_to\_send)}
+		\State{\textit{add\_to\_list\_block-partition}(partition)}
+		\Else
+		\State{SAVE(\textit{partition})}
+		\EndIf
+		\EndFor
+		\Else
+		\State{MPI\_RECEIVE(\textit{root}, \textit{partition})}
+		\State{SAVE({\textit{partition}})}
+		\EndIf
+		\State{\color{blue}{/* Broadcast the \textit{neigh} array (Section \ref{subsubsec:coll_comm}) and the}}
+		\State{\color{blue}{\textit{block-partition} array, which maps each block to its partition */}}
+		\If{\textit{rank} $\equiv$ \textit{root.rank}}
+		\State{MPI\_BROADCAST\_SEND(\textit{D.neigh})}
+		\State{SAVE({\textit{D.neigh}})}
+		\State{MPI\_BROADCAST\_SEND(\textit{block-partition})}
+		\State{SAVE({\textit{block-partition}})}
+		\State{DELETE(\textit{D})}
+		\Else
+		\State{MPI\_BROADCAST\_RECEIVE(\textit{neigh})}
+		\State{SAVE({\textit{neigh}})}
+		\State{MPI\_BROADCAST\_RECEIVE(\textit{block-partition})}
+		\State{SAVE({\textit{block-partition}})}
+		\EndIf
+		\State{MPI::Finalize()}
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+
+\subsection{Exchange of Runtime Data}
+After precomputation, the numerical flow-simulation application can begin its parallel calculations across the nodes.\\
+As explained in Section \ref{subsec:sweworking}, at each program step every cell needs information about its neighbors in the physical domain. A boundary cell may need information stored in another block (Figure \ref{fig:cella_bordo_comunicazione}); because the domain is distributed across nodes, that block may reside on a different node.
+In this case, the node must request the required information from the nodes containing the neighboring blocks using MPI.\\
+At every computation step, nodes exchange boundary data for adjacent blocks located on different nodes. To use network bandwidth efficiently, it is beneficial to combine the data exchanged between each pair of nodes into a single message.\\
+All boundary data to be sent is collected into a queue. Each node has enough information to determine which boundaries it must send and receive. Upon receiving a data block, the node can then process its individual boundaries.\\
+
+Pseudocode \ref{alg:mpi_exchange} describes the MPI communication model between nodes while \textit{sweGPU} runs. The function \textit{par\_id\_to\_node} maps a partition ID to its node, and \textit{PRE-DATA} contains the information produced during precomputation.\\
+In this model, all \textit{non-blocking sends} are issued before the \textit{receives}, allowing data to be sent without waiting for synchronization between nodes.\\
+Figure \ref{fig:my_mpi_model} illustrates the model.
+\begin{algorithm}[H]
+	\caption{Information-exchange model}
+	\label{alg:mpi_exchange}
+	\begin{algorithmic}[1]
+		\Statex
+		\Function{sweGPU\_MPI}{func \textit{par\_id\_to\_node}, pre\_data \textit{PRE-DATA}}
+		\State{MPI::Init()}
+		\For{each computation step of the \textit{sweGPU} program}
+		\State{\color{blue}{// Compute the data to send to each node}}
+		\Let{\textit{partition}}{\textit{PRE-DATA.partition}}
+		\For{each \textit{block} $\in$ \textit{partition}}
+		\For{each \textit{single\_neigh} $\in$ \textit{PRE-DATA.neigh(block)}}
+		\If{\textit{single\_neigh.id\_partition} $\neq$ \textit{partition.id}}
+		\Let{\textit{info\_to\_send}}{\textit{PRE-DATA.block.info}}
+		\Let{\textit{node\_to\_send}}{\textit{par\_id\_to\_node}(\textit{partition.id})}
+		\State{push(\textit{list\_data\_to\_send}(\textit{node\_to\_send}), \textit{info\_to\_send})}
+		\EndIf
+		\EndFor
+		\EndFor
+		\For{each other \textit{node} with at least one communication}
+		\State{MPI\_NON\_BLOCKING\_SEND(\textit{list\_data\_to\_send}(\textit{node}))}
+		\EndFor
+		\For{each other \textit{node} with at least one communication}
+		\State{MPI\_RECEIVE(node ,\textit{list\_data\_to\_receive})}
+		\State{SAVE(\textit{list\_data\_to\_receive})}
+		\EndFor
+		\State{DO\_THE\_REAL\_JOB\_ON\_MY\_PARTITION}
+		\State{\color{blue}{// The information contained in the blocks changes}}
+		\EndFor
+		\State{MPI::Finalize()}
+		\State \Return{}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+
+Because the overhead of receiving boundary data (line 15 of Algorithm \ref{alg:mpi_exchange}) can be significant, it could be reduced by computing blocks that do not depend on the incoming data while the receive operation is in progress.
+\begin{figure}[H]
+\begin{subfigure}{0.5\textwidth}
+	\centering
+    \includegraphics[width=1.0\textwidth]{Images/broadcast_procedure.png}
+    \caption{Communication during precomputation}
+	\label{fig:pre_proc_mpi}
+\end{subfigure}%
+\begin{subfigure}{0.5\textwidth}
+	\centering
+	\includegraphics[width=1.0\textwidth]{Images/communication_model.png}
+	\caption{Communication in the information-exchange model}
+	\label{fig:my_mpi_model}
+\end{subfigure}
+\caption{Representation of the MPI model}
+\end{figure}
