@@ -6,6 +6,8 @@
 
 An English-language LaTeX thesis template for the University of Parma (UniPR), adapted from the [original Overleaf template](https://www.overleaf.com/latex/templates/template-tesi-unipr/crsyjshswbrf).
 
+&rarr; By [**Faisal Jan**](https://www.linkedin.com/in/faisal-jan-baloch/) and GitHub Copilot. Thank them later :)
+
 ## Getting started
 
 1. Open `Thesis.tex` in Overleaf or your LaTeX editor.
